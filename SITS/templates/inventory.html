@@ -1,0 +1,444 @@
+{% extends "base.html" %}
+{% block title %}Inventory{% endblock %}
+{% block page_title %}Inventory Management{% endblock %}
+
+{% block content %}
+<div class="section-header mb-3">
+  <div class="d-flex align-items-center gap-3 flex-wrap">
+    <input type="text" id="searchInput" class="form-control"
+           style="max-width:240px;" placeholder="Search name, SKU, supplier…">
+    <select id="catFilter" class="form-select" style="max-width:180px;">
+      <option value="">All categories</option>
+      {% for c in categories %}
+      <option value="{{ c.name }}">{{ c.name }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn-sits" onclick="openModal('addModal')">
+      <i class="bi bi-plus-lg me-1"></i> Add Product
+    </button>
+    <a href="/api/export?format=csv" class="btn btn-outline-secondary"
+       style="font-size:.84rem; border-radius:8px;">
+      <i class="bi bi-download me-1"></i> CSV
+    </a>
+  </div>
+  <small class="text-muted">
+    <span id="row-count">{{ products|length }}</span> products
+  </small>
+</div>
+
+<!-- Inventory table -->
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-hover mb-0" id="inventoryTable">
+      <thead>
+        <tr>
+          <th>SKU</th>
+          <th>Product Name</th>
+          <th>Category</th>
+          <th class="text-center">Qty</th>
+          <th class="text-end">Unit Price</th>
+          <th class="text-end">Total Value</th>
+          <th>Supplier</th>
+          <th>Status</th>
+          <th class="text-center">Actions</th>
+        </tr>
+      </thead>
+      <tbody id="inventoryBody">
+      {% for p in products %}
+      <tr data-product-id="{{ p.id }}"
+          data-name="{{ p.name | lower }}"
+          data-sku="{{ p.sku | lower }}"
+          data-supplier="{{ p.supplier | lower }}"
+          data-category="{{ p.category.name if p.category else '' }}">
+        <td><span class="sku-badge">{{ p.sku }}</span></td>
+        <td style="font-weight:500; font-size:.87rem;">{{ p.name }}</td>
+        <td style="font-size:.82rem; color:var(--sits-muted);">
+          {{ p.category.name if p.category else '—' }}
+        </td>
+        <td class="text-center">
+          <span class="qty-cell fw-bold
+            {% if p.is_low_stock %}text-danger{% endif %}">
+            {{ p.quantity }}
+          </span>
+          {% if p.is_low_stock %}
+          <i class="bi bi-exclamation-circle text-danger ms-1"
+             title="Below threshold ({{ p.threshold }})"></i>
+          {% endif %}
+        </td>
+        <td class="text-end" style="font-size:.84rem;">
+          KES {{ "{:,.0f}".format(p.unit_price) }}
+        </td>
+        <td class="text-end" style="font-size:.84rem;">
+          KES {{ "{:,.0f}".format(p.total_value) }}
+        </td>
+        <td style="font-size:.82rem; color:var(--sits-muted);">
+          {{ p.supplier[:20] or '—' }}
+        </td>
+        <td>
+          {% if p.is_low_stock %}
+          <span class="action-badge badge-low">
+            <i class="bi bi-exclamation-triangle"></i> Low
+          </span>
+          {% else %}
+          <span class="action-badge badge-ok">
+            <i class="bi bi-check"></i> OK
+          </span>
+          {% endif %}
+        </td>
+        <td class="text-center">
+          <div class="d-flex gap-1 justify-content-center">
+            <button class="btn-icon btn-icon-teal" title="Stock In"
+                    onclick="openAdjustModal({{ p.id }}, '{{ p.name[:30] }}', 'in')">
+              <i class="bi bi-arrow-down-circle"></i>
+            </button>
+            <button class="btn-icon btn-icon-amber" title="Stock Out"
+                    onclick="openAdjustModal({{ p.id }}, '{{ p.name[:30] }}', 'out')">
+              <i class="bi bi-arrow-up-circle"></i>
+            </button>
+            <button class="btn-icon btn-icon-accent" title="Edit"
+                    onclick="openEditModal({{ p.id }})">
+              <i class="bi bi-pencil"></i>
+            </button>
+            {% if session.get('role') == 'admin' %}
+            <button class="btn-icon btn-icon-red" title="Delete"
+                    onclick="openDeleteModal({{ p.id }}, '{{ p.name[:30] }}')">
+              <i class="bi bi-trash"></i>
+            </button>
+            {% endif %}
+          </div>
+        </td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="9">
+          <div class="empty-state">
+            <i class="bi bi-box-seam"></i>
+            No products yet. Click "Add Product" to get started.
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- ── ADD PRODUCT MODAL ── -->
+<div class="modal-overlay" id="addModal">
+  <div class="modal-box">
+    <div class="modal-header">
+      <h5><i class="bi bi-plus-circle me-2"></i>Add New Product</h5>
+      <button class="modal-close" onclick="closeModal('addModal')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="row g-3">
+        <div class="col-12">
+          <label class="form-label">Product Name *</label>
+          <input type="text" id="add-name" class="form-control"
+                 placeholder="e.g. HP LaserJet Toner 85A">
+        </div>
+        <div class="col-6">
+          <label class="form-label">Category</label>
+          <select id="add-cat" class="form-select">
+            <option value="">— None —</option>
+            {% for c in categories %}
+            <option value="{{ c.id }}">{{ c.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-6">
+          <label class="form-label">Supplier</label>
+          <input type="text" id="add-supplier" class="form-control"
+                 placeholder="Supplier name">
+        </div>
+        <div class="col-4">
+          <label class="form-label">Quantity</label>
+          <input type="number" id="add-qty" class="form-control"
+                 min="0" value="0">
+        </div>
+        <div class="col-4">
+          <label class="form-label">Unit Price (KES)</label>
+          <input type="number" id="add-price" class="form-control"
+                 min="0" step="0.01" value="0">
+        </div>
+        <div class="col-4">
+          <label class="form-label">Low-stock threshold</label>
+          <input type="number" id="add-threshold" class="form-control"
+                 min="0" value="10">
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-light" onclick="closeModal('addModal')">Cancel</button>
+      <button class="btn-sits" onclick="submitAdd()">
+        <span id="add-spinner" class="spinner d-none"></span>
+        Add Product
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ── ADJUST STOCK MODAL ── -->
+<div class="modal-overlay" id="adjustModal">
+  <div class="modal-box" style="width:380px;">
+    <div class="modal-header">
+      <h5 id="adjust-title">Adjust Stock</h5>
+      <button class="modal-close" onclick="closeModal('adjustModal')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="adjust-pid">
+      <input type="hidden" id="adjust-dir">
+      <div class="mb-3">
+        <div class="d-flex gap-2 mb-3">
+          <button id="btn-dir-in"
+                  class="btn btn-sm flex-fill"
+                  style="border-radius:8px;"
+                  onclick="setDirection('in')">
+            <i class="bi bi-arrow-down-circle me-1"></i> Stock In
+          </button>
+          <button id="btn-dir-out"
+                  class="btn btn-sm flex-fill"
+                  style="border-radius:8px;"
+                  onclick="setDirection('out')">
+            <i class="bi bi-arrow-up-circle me-1"></i> Stock Out
+          </button>
+        </div>
+        <label class="form-label">Quantity *</label>
+        <input type="number" id="adjust-qty" class="form-control"
+               min="1" value="1">
+      </div>
+      <div>
+        <label class="form-label">Notes (optional)</label>
+        <input type="text" id="adjust-notes" class="form-control"
+               placeholder="e.g. Received from supplier">
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-light" onclick="closeModal('adjustModal')">Cancel</button>
+      <button class="btn-sits" onclick="submitAdjust()">
+        <span id="adj-spinner" class="spinner d-none"></span>
+        Confirm
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ── EDIT PRODUCT MODAL ── -->
+<div class="modal-overlay" id="editModal">
+  <div class="modal-box">
+    <div class="modal-header">
+      <h5><i class="bi bi-pencil me-2"></i>Edit Product</h5>
+      <button class="modal-close" onclick="closeModal('editModal')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="edit-pid">
+      <div class="row g-3">
+        <div class="col-12">
+          <label class="form-label">Product Name</label>
+          <input type="text" id="edit-name" class="form-control">
+        </div>
+        <div class="col-6">
+          <label class="form-label">Category</label>
+          <select id="edit-cat" class="form-select">
+            <option value="">— None —</option>
+            {% for c in categories %}
+            <option value="{{ c.id }}">{{ c.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-6">
+          <label class="form-label">Supplier</label>
+          <input type="text" id="edit-supplier" class="form-control">
+        </div>
+        <div class="col-6">
+          <label class="form-label">Unit Price (KES)</label>
+          <input type="number" id="edit-price" class="form-control" min="0" step="0.01">
+        </div>
+        <div class="col-6">
+          <label class="form-label">Low-stock Threshold</label>
+          <input type="number" id="edit-threshold" class="form-control" min="0">
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-light" onclick="closeModal('editModal')">Cancel</button>
+      <button class="btn-sits" onclick="submitEdit()">Save Changes</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── DELETE CONFIRM MODAL ── -->
+<div class="modal-overlay" id="deleteModal">
+  <div class="modal-box" style="width:360px;">
+    <div class="modal-header">
+      <h5 class="text-danger"><i class="bi bi-trash me-2"></i>Remove Product</h5>
+      <button class="modal-close" onclick="closeModal('deleteModal')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="delete-pid">
+      <p style="font-size:.9rem;">
+        Remove <strong id="delete-name"></strong> from active inventory?
+        All transaction history will be preserved.
+      </p>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-light" onclick="closeModal('deleteModal')">Cancel</button>
+      <button class="btn btn-danger" style="border-radius:8px;" onclick="submitDelete()">
+        Yes, Remove
+      </button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// ── Filter / search ────────────────────────────────────────────────────────
+function filterTable() {
+  const q   = document.getElementById("searchInput").value.toLowerCase();
+  const cat = document.getElementById("catFilter").value.toLowerCase();
+  let vis   = 0;
+  document.querySelectorAll("#inventoryBody tr[data-product-id]").forEach(row => {
+    const name     = row.dataset.name || "";
+    const sku      = row.dataset.sku  || "";
+    const sup      = row.dataset.supplier || "";
+    const rowCat   = row.dataset.category?.toLowerCase() || "";
+    const matchQ   = !q || name.includes(q) || sku.includes(q) || sup.includes(q);
+    const matchCat = !cat || rowCat === cat;
+    row.style.display = matchQ && matchCat ? "" : "none";
+    if (matchQ && matchCat) vis++;
+  });
+  document.getElementById("row-count").textContent = vis;
+}
+document.getElementById("searchInput").addEventListener("input", filterTable);
+document.getElementById("catFilter").addEventListener("change", filterTable);
+
+// ── Adjust modal ────────────────────────────────────────────────────────────
+function openAdjustModal(pid, name, dir) {
+  document.getElementById("adjust-pid").value = pid;
+  document.getElementById("adjust-qty").value = 1;
+  document.getElementById("adjust-notes").value = "";
+  document.getElementById("adjust-title").textContent =
+    `Adjust Stock – ${name}`;
+  setDirection(dir);
+  openModal("adjustModal");
+}
+
+function setDirection(dir) {
+  document.getElementById("adjust-dir").value = dir;
+  const btnIn  = document.getElementById("btn-dir-in");
+  const btnOut = document.getElementById("btn-dir-out");
+  if (dir === "in") {
+    btnIn.className  = "btn btn-sm flex-fill btn-success";
+    btnOut.className = "btn btn-sm flex-fill btn-outline-secondary";
+  } else {
+    btnOut.className = "btn btn-sm flex-fill btn-danger";
+    btnIn.className  = "btn btn-sm flex-fill btn-outline-secondary";
+  }
+}
+
+async function submitAdjust() {
+  const pid  = document.getElementById("adjust-pid").value;
+  const qty  = parseInt(document.getElementById("adjust-qty").value);
+  const dir  = document.getElementById("adjust-dir").value;
+  const note = document.getElementById("adjust-notes").value;
+  if (!qty || qty < 1) { showToast("Quantity must be at least 1.", "danger"); return; }
+  const sp = document.getElementById("adj-spinner");
+  sp.classList.remove("d-none");
+  try {
+    const r = await apiFetch("/api/adjust_stock", {
+      method: "POST",
+      body: JSON.stringify({ product_id: parseInt(pid), quantity: qty,
+                             direction: dir, notes: note })
+    });
+    showToast(`Stock updated. New quantity: ${r.new_quantity}`, "success");
+    if (r.low_stock) showToast("⚠️ Product is now below threshold!", "warning");
+    closeModal("adjustModal");
+    setTimeout(() => location.reload(), 800);
+  } catch(e) {
+    showToast(e.message, "danger");
+  } finally { sp.classList.add("d-none"); }
+}
+
+// ── Add modal ───────────────────────────────────────────────────────────────
+async function submitAdd() {
+  const name = document.getElementById("add-name").value.trim();
+  if (!name) { showToast("Product name is required.", "danger"); return; }
+  const sp = document.getElementById("add-spinner");
+  sp.classList.remove("d-none");
+  try {
+    const r = await apiFetch("/api/add_item", {
+      method: "POST",
+      body: JSON.stringify({
+        name,
+        category_id: document.getElementById("add-cat").value || null,
+        supplier:    document.getElementById("add-supplier").value.trim(),
+        quantity:    parseInt(document.getElementById("add-qty").value) || 0,
+        unit_price:  parseFloat(document.getElementById("add-price").value) || 0,
+        threshold:   parseInt(document.getElementById("add-threshold").value) || 10,
+      })
+    });
+    showToast(`Product added with SKU ${r.sku}`, "success");
+    closeModal("addModal");
+    setTimeout(() => location.reload(), 700);
+  } catch(e) {
+    showToast(e.message, "danger");
+  } finally { sp.classList.add("d-none"); }
+}
+
+// ── Edit modal ──────────────────────────────────────────────────────────────
+async function openEditModal(pid) {
+  try {
+    const p = await apiFetch(`/api/get_item/${pid}`);
+    document.getElementById("edit-pid").value       = p.id;
+    document.getElementById("edit-name").value      = p.name;
+    document.getElementById("edit-price").value     = p.unit_price;
+    document.getElementById("edit-threshold").value = p.threshold;
+    document.getElementById("edit-supplier").value  = p.supplier || "";
+    const sel = document.getElementById("edit-cat");
+    sel.value = p.category_id || "";
+    openModal("editModal");
+  } catch(e) { showToast(e.message, "danger"); }
+}
+
+async function submitEdit() {
+  const pid = document.getElementById("edit-pid").value;
+  try {
+    await apiFetch("/api/edit_item", {
+      method: "POST",
+      body: JSON.stringify({
+        product_id:  parseInt(pid),
+        name:        document.getElementById("edit-name").value.trim(),
+        unit_price:  parseFloat(document.getElementById("edit-price").value) || 0,
+        threshold:   parseInt(document.getElementById("edit-threshold").value) || 10,
+        category_id: document.getElementById("edit-cat").value || null,
+        supplier:    document.getElementById("edit-supplier").value.trim(),
+      })
+    });
+    showToast("Product updated.", "success");
+    closeModal("editModal");
+    setTimeout(() => location.reload(), 700);
+  } catch(e) { showToast(e.message, "danger"); }
+}
+
+// ── Delete modal ────────────────────────────────────────────────────────────
+function openDeleteModal(pid, name) {
+  document.getElementById("delete-pid").value  = pid;
+  document.getElementById("delete-name").textContent = name;
+  openModal("deleteModal");
+}
+
+async function submitDelete() {
+  const pid = document.getElementById("delete-pid").value;
+  try {
+    await apiFetch("/api/delete_item", {
+      method: "POST",
+      body: JSON.stringify({ product_id: parseInt(pid) })
+    });
+    showToast("Product removed.", "success");
+    closeModal("deleteModal");
+    setTimeout(() => location.reload(), 700);
+  } catch(e) { showToast(e.message, "danger"); }
+}
+</script>
+{% endblock %}

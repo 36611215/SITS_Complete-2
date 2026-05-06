@@ -1,0 +1,252 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block page_title %}Dashboard{% endblock %}
+
+{% block content %}
+<!-- Low-stock banner -->
+{% if low_products %}
+<div class="alert-low-stock">
+  <i class="bi bi-exclamation-triangle-fill"></i>
+  <strong>{{ low_products|length }} product{{ 's' if low_products|length > 1 }} below threshold.</strong>
+  &nbsp;<a href="{{ url_for('inventory') }}" style="color:inherit; text-decoration:underline;">View inventory</a>
+</div>
+{% endif %}
+
+<!-- Stat cards -->
+<div class="row g-3 mb-4">
+  <div class="col-sm-6 col-xl-3">
+    <div class="card stat-card" id="card-total-products">
+      <div class="stat-icon bg-accent-soft"><i class="bi bi-box-seam"></i></div>
+      <div>
+        <div class="stat-value" id="val-total-products">{{ summary.total_products }}</div>
+        <div class="stat-label">Total Products</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="card stat-card">
+      <div class="stat-icon bg-teal-soft"><i class="bi bi-currency-exchange"></i></div>
+      <div>
+        <div class="stat-value" id="val-total-value">
+          KES {{ "{:,.0f}".format(summary.total_value) }}
+        </div>
+        <div class="stat-label">Total Inventory Value</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="card stat-card">
+      <div class="stat-icon bg-red-soft"><i class="bi bi-exclamation-triangle"></i></div>
+      <div>
+        <div class="stat-value text-danger" id="val-low-stock">{{ summary.low_stock_count }}</div>
+        <div class="stat-label">Low-Stock Items</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-sm-6 col-xl-3">
+    <div class="card stat-card">
+      <div class="stat-icon bg-amber-soft"><i class="bi bi-tags"></i></div>
+      <div>
+        <div class="stat-value">{{ summary.category_count }}</div>
+        <div class="stat-label">Categories</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Charts row -->
+<div class="row g-3 mb-4">
+  <div class="col-lg-5">
+    <div class="card h-100">
+      <div class="card-header">Value by Category</div>
+      <div class="p-3" style="position:relative; height:260px;">
+        <canvas id="catChart"></canvas>
+      </div>
+    </div>
+  </div>
+  <div class="col-lg-7">
+    <div class="card h-100">
+      <div class="card-header">Top 10 Products by Quantity</div>
+      <div class="p-3" style="position:relative; height:260px;">
+        <canvas id="topChart"></canvas>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Bottom row -->
+<div class="row g-3">
+  <!-- Recent activity -->
+  <div class="col-lg-6">
+    <div class="card">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        Recent Activity
+        <a href="{{ url_for('logs') }}" class="btn btn-sm btn-outline-secondary"
+           style="font-size:.75rem; border-radius:6px;">View all</a>
+      </div>
+      <div class="p-0">
+        {% if recent %}
+        <table class="table table-hover mb-0">
+          <tbody>
+          {% for t in recent %}
+          <tr>
+            <td style="width:90px;">
+              <span class="action-badge
+                {% if t.action=='stock_in' %}badge-in
+                {% elif t.action=='stock_out' %}badge-out
+                {% elif t.action=='add' %}badge-add
+                {% elif t.action=='edit' %}badge-edit
+                {% else %}badge-delete{% endif %}">
+                <i class="bi bi-{% if t.action=='stock_in' %}arrow-down-circle
+                  {% elif t.action=='stock_out' %}arrow-up-circle
+                  {% elif t.action=='add' %}plus-circle
+                  {% elif t.action=='edit' %}pencil
+                  {% else %}trash{% endif %}"></i>
+                {{ t.action | replace('_',' ') | title }}
+              </span>
+            </td>
+            <td>
+              <strong style="font-size:.82rem;">{{ t.product.name[:30] }}</strong><br>
+              <small class="text-muted">by {{ t.user.name }}</small>
+            </td>
+            <td class="text-end" style="font-size:.78rem; color:var(--sits-muted);">
+              {{ t.timestamp.strftime('%d %b %H:%M') }}
+            </td>
+          </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        {% else %}
+        <div class="empty-state">
+          <i class="bi bi-clock-history"></i>No activity yet
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <!-- Low-stock table -->
+  <div class="col-lg-6">
+    <div class="card">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        Low-Stock Items
+        <a href="{{ url_for('forecast_page') }}"
+           class="btn btn-sm btn-outline-secondary"
+           style="font-size:.75rem; border-radius:6px;">Forecast</a>
+      </div>
+      <div class="p-0">
+        {% if low_products %}
+        <table class="table table-hover mb-0">
+          <thead>
+            <tr>
+              <th>Product</th>
+              <th class="text-center">Qty</th>
+              <th class="text-center">Threshold</th>
+            </tr>
+          </thead>
+          <tbody>
+          {% for p in low_products %}
+          <tr>
+            <td>
+              <span class="sku-badge me-2">{{ p.sku }}</span>
+              <span style="font-size:.85rem;">{{ p.name[:28] }}</span>
+            </td>
+            <td class="text-center">
+              <span class="badge badge-low action-badge">{{ p.quantity }}</span>
+            </td>
+            <td class="text-center text-muted" style="font-size:.82rem;">
+              {{ p.threshold }}
+            </td>
+          </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        {% else %}
+        <div class="empty-state">
+          <i class="bi bi-check-circle text-success"></i>
+          All products above threshold
+        </div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+<script>
+const PALETTE = ["#6366f1","#0d9488","#d97706","#dc2626","#7c3aed",
+                 "#0891b2","#059669","#db2777","#ea580c","#4338ca"];
+
+// ── Category doughnut ──────────────────────────────────────────────────────
+const catLabels = {{ summary.category_chart['labels'] | tojson }};
+const catValues = {{ summary.category_chart['values'] | tojson }};
+
+const catCtx = document.getElementById("catChart").getContext("2d");
+const catChart = new Chart(catCtx, {
+  type: "doughnut",
+  data: {
+    labels: catLabels,
+    datasets: [{ data: catValues, backgroundColor: PALETTE, borderWidth: 2, borderColor: "#fff" }]
+  },
+  options: {
+    responsive: true, maintainAspectRatio: false, cutout: "60%",
+    plugins: {
+      legend: { position: "bottom", labels: { font: { size: 11 }, boxWidth: 12, padding: 10 } },
+      tooltip: {
+        callbacks: {
+          label: ctx => ` KES ${ctx.parsed.toLocaleString()}`
+        }
+      }
+    }
+  }
+});
+
+// ── Top 10 bar ──────────────────────────────────────────────────────────────
+const top10Names = {{ summary.top10 | map(attribute='name') | list | tojson }};
+const top10Qty   = {{ summary.top10 | map(attribute='qty')  | list | tojson }};
+
+const topCtx = document.getElementById("topChart").getContext("2d");
+const topChart = new Chart(topCtx, {
+  type: "bar",
+  data: {
+    labels: top10Names.map(n => n.length > 20 ? n.slice(0,18)+'…' : n),
+    datasets: [{
+      label: "Quantity",
+      data: top10Qty,
+      backgroundColor: "rgba(99,102,241,.8)",
+      borderRadius: 5, borderSkipped: false,
+    }]
+  },
+  options: {
+    indexAxis: "y", responsive: true, maintainAspectRatio: false,
+    plugins: { legend: { display: false } },
+    scales: {
+      x: { grid: { color: "#f1f5f9" }, ticks: { font: { size: 11 } } },
+      y: { grid: { display: false }, ticks: { font: { size: 11 } } }
+    }
+  }
+});
+
+// ── Live refresh of summary cards ──────────────────────────────────────────
+async function refreshSummaryCards() {
+  try {
+    const d = await apiFetch("/api/summary");
+    document.getElementById("val-total-products").textContent = d.total_products;
+    document.getElementById("val-low-stock").textContent      = d.low_stock_count;
+    document.getElementById("val-total-value").textContent    =
+      "KES " + d.total_value.toLocaleString(undefined, { maximumFractionDigits: 0 });
+
+    // refresh charts
+    catChart.data.labels   = d.category_chart['labels'];
+    catChart.data.datasets[0].data = d.category_chart['values'];
+    catChart.update();
+
+    topChart.data.labels   = d.top10.map(p => p.name.length > 20 ? p.name.slice(0,18)+'…' : p.name);
+    topChart.data.datasets[0].data = d.top10.map(p => p.qty);
+    topChart.update();
+  } catch { /* silent */ }
+}
+</script>
+{% endblock %}

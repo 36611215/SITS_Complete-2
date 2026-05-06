@@ -1,0 +1,249 @@
+{% extends "base.html" %}
+{% block title %}API Keys & Webhooks{% endblock %}
+{% block page_title %}API Keys &amp; Webhooks{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+  <!-- API Keys panel -->
+  <div class="col-lg-7">
+    <div class="card">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span><i class="bi bi-key me-2"></i>User API Keys</span>
+        <small class="text-muted">Used in X-API-Key header for external integrations</small>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-hover mb-0">
+          <thead>
+            <tr>
+              <th>User</th>
+              <th>Role</th>
+              <th>API Key</th>
+              <th class="text-center">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+          {% for u in users %}
+          <tr id="user-row-{{ u.id }}">
+            <td style="font-size:.87rem;">
+              <strong>{{ u.name }}</strong><br>
+              <small class="text-muted">{{ u.email }}</small>
+            </td>
+            <td>
+              <span class="badge {% if u.role=='admin' %}bg-primary{% else %}bg-secondary{% endif %}"
+                    style="font-size:.72rem;">
+                {{ u.role | upper }}
+              </span>
+            </td>
+            <td>
+              <code id="key-{{ u.id }}" class="text-muted"
+                    style="font-size:.75rem; word-break:break-all;">
+                {% if u.api_key %}
+                  {{ u.api_key[:12] }}…{{ u.api_key[-6:] }}
+                {% else %}
+                  Not generated
+                {% endif %}
+              </code>
+            </td>
+            <td class="text-center">
+              <div class="d-flex gap-1 justify-content-center">
+                <button class="btn-icon btn-icon-teal" title="Generate / regenerate key"
+                        onclick="generateKey({{ u.id }})">
+                  <i class="bi bi-arrow-repeat"></i>
+                </button>
+                {% if u.api_key %}
+                <button class="btn-icon btn-icon-red" title="Revoke key"
+                        onclick="revokeKey({{ u.id }})">
+                  <i class="bi bi-x-circle"></i>
+                </button>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- API usage guide -->
+    <div class="card mt-4">
+      <div class="card-header"><i class="bi bi-code-slash me-2"></i>REST API Quick Reference</div>
+      <div class="p-3" style="font-size:.82rem;">
+        <p class="text-muted mb-2">Base URL: <code>http://your-server:5000</code></p>
+        <p class="text-muted mb-2">Header required: <code>X-API-Key: &lt;your-key&gt;</code></p>
+        <table class="table table-sm" style="font-size:.8rem;">
+          <thead><tr><th>Method</th><th>Endpoint</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td>GET</td><td><code>/api/v1/products</code></td><td>List all active products</td></tr>
+            <tr><td>GET</td><td><code>/api/v1/products/SKU-0001</code></td><td>Single product detail</td></tr>
+            <tr><td>POST</td><td><code>/api/v1/stock_adjustment</code></td><td>Adjust stock via API</td></tr>
+            <tr><td>GET</td><td><code>/api/v1/low_stock</code></td><td>Products below threshold</td></tr>
+            <tr><td>GET</td><td><code>/api/v1/forecast</code></td><td>Predictive forecast</td></tr>
+          </tbody>
+        </table>
+        <p class="text-muted mb-1"><strong>POST body example (stock adjustment):</strong></p>
+        <pre style="background:#f8fafc; border-radius:6px; padding:10px; font-size:.78rem;
+                    border:1px solid #e2e8f0; overflow-x:auto;">{
+  "sku":       "SKU-0002",
+  "quantity":  10,
+  "direction": "in",
+  "notes":     "Received from supplier"
+}</pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- Webhooks panel -->
+  <div class="col-lg-5">
+    <div class="card">
+      <div class="card-header"><i class="bi bi-send me-2"></i>Webhook Endpoints</div>
+      <div class="p-3">
+        <div class="mb-3">
+          <label class="form-label">Webhook URL</label>
+          <input type="url" id="wh-url" class="form-control"
+                 placeholder="https://your-app.com/webhook">
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Event Type</label>
+          <select id="wh-event" class="form-select">
+            <option value="all">All events</option>
+            <option value="stock_in">Stock In only</option>
+            <option value="stock_out">Stock Out only</option>
+            <option value="low_stock">Low Stock alerts only</option>
+          </select>
+        </div>
+        <button class="btn-sits w-100" onclick="addWebhook()">
+          <i class="bi bi-plus me-1"></i> Register Webhook
+        </button>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-hover mb-0">
+          <thead><tr><th>URL</th><th>Event</th><th></th></tr></thead>
+          <tbody id="webhook-list">
+            {% for h in webhooks %}
+            <tr id="wh-{{ h.id }}">
+              <td style="font-size:.78rem; max-width:200px; word-break:break-all;">
+                {{ h.url }}
+              </td>
+              <td>
+                <span class="badge bg-light text-dark border" style="font-size:.7rem;">
+                  {{ h.event_type }}
+                </span>
+              </td>
+              <td>
+                <button class="btn-icon btn-icon-red" onclick="deleteWebhook({{ h.id }})">
+                  <i class="bi bi-trash"></i>
+                </button>
+              </td>
+            </tr>
+            {% else %}
+            <tr id="wh-empty">
+              <td colspan="3" class="text-center text-muted py-3" style="font-size:.84rem;">
+                No webhooks registered yet.
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div class="p-3 border-top" style="font-size:.8rem; color:var(--sits-muted);">
+        <strong>Payload example (low_stock event):</strong>
+        <pre style="background:#f8fafc; border-radius:6px; padding:8px; margin-top:6px;
+                    border:1px solid #e2e8f0; font-size:.76rem;">{
+  "event":     "low_stock",
+  "sku":       "SKU-0001",
+  "quantity":  2,
+  "threshold": 5
+}</pre>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Key reveal modal -->
+<div class="modal-overlay" id="keyModal">
+  <div class="modal-box" style="width:460px;">
+    <div class="modal-header">
+      <h5><i class="bi bi-key me-2"></i>New API Key Generated</h5>
+      <button class="modal-close" onclick="closeModal('keyModal')">&times;</button>
+    </div>
+    <div class="modal-body">
+      <div class="alert alert-warning" style="font-size:.84rem; border-radius:8px;">
+        <i class="bi bi-exclamation-triangle-fill me-2"></i>
+        Copy this key now. It will not be shown in full again.
+      </div>
+      <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px;
+                  padding:12px; font-family:monospace; font-size:.82rem;
+                  word-break:break-all;" id="key-reveal-text"></div>
+      <button class="btn-sits mt-3 w-100" onclick="copyKey()">
+        <i class="bi bi-clipboard me-1"></i> Copy to Clipboard
+      </button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function generateKey(uid) {
+  try {
+    const r = await apiFetch("/api/generate_key", {
+      method: "POST",
+      body: JSON.stringify({ user_id: uid })
+    });
+    document.getElementById("key-reveal-text").textContent = r.api_key;
+    const display = document.getElementById(`key-${uid}`);
+    if (display) display.textContent = r.api_key.slice(0,12) + '…' + r.api_key.slice(-6);
+    openModal("keyModal");
+  } catch(e) { showToast(e.message, "danger"); }
+}
+
+function copyKey() {
+  const text = document.getElementById("key-reveal-text").textContent;
+  navigator.clipboard.writeText(text).then(() => showToast("Copied!", "success"));
+}
+
+async function revokeKey(uid) {
+  if (!confirm("Revoke this API key? External integrations using it will stop working.")) return;
+  try {
+    await apiFetch("/api/revoke_key", { method:"POST", body:JSON.stringify({ user_id: uid }) });
+    showToast("API key revoked.", "success");
+    setTimeout(() => location.reload(), 700);
+  } catch(e) { showToast(e.message, "danger"); }
+}
+
+async function addWebhook() {
+  const url   = document.getElementById("wh-url").value.trim();
+  const event = document.getElementById("wh-event").value;
+  if (!url) { showToast("Please enter a webhook URL.", "warning"); return; }
+  try {
+    const r = await apiFetch("/api/webhooks", {
+      method: "POST",
+      body: JSON.stringify({ url, event_type: event })
+    });
+    showToast("Webhook registered.", "success");
+    document.getElementById("wh-url").value = "";
+    // Add row to table
+    const tbody = document.getElementById("webhook-list");
+    const empty = document.getElementById("wh-empty");
+    if (empty) empty.remove();
+    tbody.insertAdjacentHTML("beforeend", `
+      <tr id="wh-${r.id}">
+        <td style="font-size:.78rem; word-break:break-all;">${url}</td>
+        <td><span class="badge bg-light text-dark border" style="font-size:.7rem;">${event}</span></td>
+        <td><button class="btn-icon btn-icon-red" onclick="deleteWebhook(${r.id})">
+          <i class="bi bi-trash"></i></button></td>
+      </tr>`);
+  } catch(e) { showToast(e.message, "danger"); }
+}
+
+async function deleteWebhook(hid) {
+  try {
+    await apiFetch(`/api/webhooks/${hid}`, { method: "DELETE" });
+    const row = document.getElementById(`wh-${hid}`);
+    if (row) row.remove();
+    showToast("Webhook removed.", "success");
+  } catch(e) { showToast(e.message, "danger"); }
+}
+</script>
+{% endblock %}

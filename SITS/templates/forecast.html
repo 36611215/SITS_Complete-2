@@ -1,0 +1,200 @@
+{% extends "base.html" %}
+{% block title %}Forecast{% endblock %}
+{% block page_title %}Predictive Stock Forecast{% endblock %}
+
+{% block content %}
+<div class="d-flex align-items-center justify-content-between mb-3">
+  <p class="text-muted mb-0" style="font-size:.87rem;">
+    Linear regression on the last 60 days of stock-out transactions.
+    Predicts how many days before each product runs out.
+  </p>
+  <button class="btn-sits" onclick="loadForecast()">
+    <i class="bi bi-arrow-clockwise me-1"></i> Refresh
+  </button>
+</div>
+
+<!-- Summary cards -->
+<div class="row g-3 mb-4" id="forecast-summary">
+  <div class="col-sm-4">
+    <div class="card stat-card">
+      <div class="stat-icon bg-red-soft"><i class="bi bi-exclamation-octagon"></i></div>
+      <div>
+        <div class="stat-value text-danger" id="fc-critical">—</div>
+        <div class="stat-label">Critical (&le; 7 days)</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-sm-4">
+    <div class="card stat-card">
+      <div class="stat-icon bg-amber-soft"><i class="bi bi-exclamation-triangle"></i></div>
+      <div>
+        <div class="stat-value" style="color:var(--sits-amber);" id="fc-warning">—</div>
+        <div class="stat-label">Warning (8–14 days)</div>
+      </div>
+    </div>
+  </div>
+  <div class="col-sm-4">
+    <div class="card stat-card">
+      <div class="stat-icon bg-teal-soft"><i class="bi bi-check-circle"></i></div>
+      <div>
+        <div class="stat-value text-success" id="fc-ok">—</div>
+        <div class="stat-label">OK (&gt; 14 days)</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Forecast chart -->
+<div class="card mb-4">
+  <div class="card-header">Days to Stockout – Top 15 Products</div>
+  <div class="p-3" style="position:relative; height:320px;">
+    <canvas id="forecastChart"></canvas>
+  </div>
+</div>
+
+<!-- Forecast table -->
+<div class="card">
+  <div class="card-header">Full Forecast Table</div>
+  <div class="table-responsive">
+    <table class="table table-hover mb-0">
+      <thead>
+        <tr>
+          <th>SKU</th>
+          <th>Product</th>
+          <th class="text-center">Current Qty</th>
+          <th class="text-center">Daily Use</th>
+          <th class="text-center">Days Left</th>
+          <th class="text-center">Reorder By</th>
+          <th class="text-center">Confidence</th>
+          <th class="text-center">Status</th>
+        </tr>
+      </thead>
+      <tbody id="forecastBody">
+        <tr>
+          <td colspan="8">
+            <div class="empty-state">
+              <span class="spinner"></span>
+              <span class="ms-2">Loading forecast…</span>
+            </div>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+<script>
+let fcChart = null;
+
+async function loadForecast() {
+  document.getElementById("forecastBody").innerHTML = `
+    <tr><td colspan="8">
+      <div class="empty-state">
+        <span class="spinner"></span>
+        <span class="ms-2">Calculating…</span>
+      </div>
+    </td></tr>`;
+
+  try {
+    const data = await apiFetch("/api/forecast");
+    renderForecast(data);
+  } catch(e) {
+    document.getElementById("forecastBody").innerHTML =
+      `<tr><td colspan="8" class="text-center text-danger p-4">${e.message}</td></tr>`;
+  }
+}
+
+function renderForecast(data) {
+  // Summary cards
+  const critical = data.filter(d => d.urgency === "critical").length;
+  const warning  = data.filter(d => d.urgency === "warning").length;
+  const ok       = data.filter(d => d.urgency === "ok").length;
+  document.getElementById("fc-critical").textContent = critical;
+  document.getElementById("fc-warning").textContent  = warning;
+  document.getElementById("fc-ok").textContent       = ok;
+
+  // Chart – top 15 with data
+  const chartData = data.filter(d => d.days_to_stockout !== null).slice(0, 15);
+  const labels    = chartData.map(d => d.name.length > 22 ? d.name.slice(0,20)+'…' : d.name);
+  const values    = chartData.map(d => d.days_to_stockout);
+  const colors    = chartData.map(d =>
+    d.urgency === "critical" ? "rgba(220,38,38,.8)"  :
+    d.urgency === "warning"  ? "rgba(217,119,6,.8)"  :
+                               "rgba(13,148,136,.8)"
+  );
+
+  if (fcChart) fcChart.destroy();
+  const ctx = document.getElementById("forecastChart").getContext("2d");
+  fcChart = new Chart(ctx, {
+    type: "bar",
+    data: {
+      labels,
+      datasets: [{
+        label: "Days to stockout",
+        data: values,
+        backgroundColor: colors,
+        borderRadius: 5, borderSkipped: false,
+      }]
+    },
+    options: {
+      indexAxis: "y",
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { grid: { color: "#f1f5f9" }, ticks: { font: { size: 11 } },
+             title: { display: true, text: "Days remaining", font: { size: 11 } } },
+        y: { grid: { display: false }, ticks: { font: { size: 11 } } }
+      }
+    }
+  });
+
+  // Table
+  if (!data.length) {
+    document.getElementById("forecastBody").innerHTML =
+      `<tr><td colspan="8"><div class="empty-state">
+        <i class="bi bi-graph-up"></i>No products to forecast.
+       </div></td></tr>`;
+    return;
+  }
+
+  const confidenceBadge = (c) => {
+    const map = { high:"success", medium:"warning", low:"secondary",
+                  "insufficient data":"light" };
+    return `<span class="badge bg-${map[c]||'light'} text-dark" style="font-size:.72rem;">${c}</span>`;
+  };
+
+  const urgencyBadge = (u, days) => {
+    if (u === "critical") return `<span class="action-badge badge-low">
+      <i class="bi bi-exclamation-octagon"></i>${days}d – Critical</span>`;
+    if (u === "warning")  return `<span class="action-badge" style="background:rgba(217,119,6,.1);color:#b45309;">
+      <i class="bi bi-exclamation-triangle"></i>${days}d – Warning</span>`;
+    if (u === "ok")       return `<span class="action-badge badge-ok">
+      <i class="bi bi-check-circle"></i>${days}d – OK</span>`;
+    return `<span class="action-badge badge-edit">No usage data</span>`;
+  };
+
+  document.getElementById("forecastBody").innerHTML = data.map(d => `
+    <tr>
+      <td><span class="sku-badge">${d.sku}</span></td>
+      <td style="font-size:.87rem; font-weight:500;">${d.name}</td>
+      <td class="text-center ${d.low_stock ? 'text-danger fw-bold' : ''}">${d.current_qty}</td>
+      <td class="text-center" style="font-size:.84rem;">${d.daily_consumption || '—'}/day</td>
+      <td class="text-center" style="font-size:.84rem;">
+        ${d.days_to_stockout !== null ? d.days_to_stockout : '—'}
+      </td>
+      <td class="text-center" style="font-size:.82rem;">
+        ${d.reorder_date || '—'}
+      </td>
+      <td class="text-center">${confidenceBadge(d.confidence)}</td>
+      <td class="text-center">${urgencyBadge(d.urgency, d.days_to_stockout)}</td>
+    </tr>
+  `).join('');
+}
+
+// Auto-load on page open
+loadForecast();
+</script>
+{% endblock %}

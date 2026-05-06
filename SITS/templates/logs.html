@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% block title %}Audit Logs{% endblock %}
+{% block page_title %}Audit Logs{% endblock %}
+
+{% block content %}
+<!-- Filters -->
+<div class="d-flex align-items-center gap-3 mb-3 flex-wrap">
+  <form method="GET" action="{{ url_for('logs') }}"
+        class="d-flex align-items-center gap-2 flex-wrap mb-0">
+    <input type="text" name="search" value="{{ search }}"
+           class="form-control" style="max-width:220px;"
+           placeholder="Search product name…">
+    <select name="action" class="form-select" style="max-width:160px;">
+      <option value="">All actions</option>
+      <option value="add"      {% if action=='add'      %}selected{% endif %}>Add</option>
+      <option value="stock_in" {% if action=='stock_in' %}selected{% endif %}>Stock In</option>
+      <option value="stock_out"{% if action=='stock_out'%}selected{% endif %}>Stock Out</option>
+      <option value="edit"     {% if action=='edit'     %}selected{% endif %}>Edit</option>
+      <option value="delete"   {% if action=='delete'   %}selected{% endif %}>Delete</option>
+    </select>
+    <button type="submit" class="btn-sits">Filter</button>
+    {% if search or action %}
+    <a href="{{ url_for('logs') }}" class="btn btn-outline-secondary"
+       style="border-radius:8px; font-size:.84rem;">Clear</a>
+    {% endif %}
+  </form>
+  <span class="text-muted ms-auto" style="font-size:.82rem;">
+    {{ transactions.total }} record{{ 's' if transactions.total != 1 }}
+  </span>
+</div>
+
+<!-- Log table -->
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-hover mb-0">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Timestamp</th>
+          <th>Action</th>
+          <th>User</th>
+          <th>Product</th>
+          <th class="text-center">Change</th>
+          <th class="text-center">Before → After</th>
+          <th>Notes</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for t in transactions.items %}
+      <tr>
+        <td class="text-muted" style="font-size:.78rem;">{{ t.id }}</td>
+        <td style="font-size:.78rem; white-space:nowrap;">
+          {{ t.timestamp.strftime('%d %b %Y %H:%M:%S') }}
+        </td>
+        <td>
+          <span class="action-badge
+            {% if t.action=='stock_in' %}badge-in
+            {% elif t.action=='stock_out' %}badge-out
+            {% elif t.action=='add' %}badge-add
+            {% elif t.action=='edit' %}badge-edit
+            {% else %}badge-delete{% endif %}">
+            {% if t.action=='stock_in' %}<i class="bi bi-arrow-down-circle"></i>
+            {% elif t.action=='stock_out' %}<i class="bi bi-arrow-up-circle"></i>
+            {% elif t.action=='add' %}<i class="bi bi-plus-circle"></i>
+            {% elif t.action=='edit' %}<i class="bi bi-pencil"></i>
+            {% else %}<i class="bi bi-trash"></i>{% endif %}
+            {{ t.action | replace('_',' ') | title }}
+          </span>
+        </td>
+        <td style="font-size:.84rem;">{{ t.user.name }}</td>
+        <td style="font-size:.84rem;">
+          <span class="sku-badge me-1">{{ t.product.sku }}</span>
+          {{ t.product.name[:28] }}
+        </td>
+        <td class="text-center fw-bold"
+            style="color:{% if t.quantity_change > 0 %}var(--sits-green)
+                         {% elif t.quantity_change < 0 %}var(--sits-red)
+                         {% else %}var(--sits-muted){% endif %}; font-size:.85rem;">
+          {% if t.quantity_change > 0 %}+{% endif %}{{ t.quantity_change }}
+        </td>
+        <td class="text-center" style="font-size:.82rem; color:var(--sits-muted);">
+          {{ t.quantity_before }} → {{ t.quantity_after }}
+        </td>
+        <td style="font-size:.8rem; color:var(--sits-muted); max-width:200px;">
+          {{ t.notes[:50] if t.notes else '—' }}
+        </td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="8">
+          <div class="empty-state">
+            <i class="bi bi-clock-history"></i>No transactions found.
+          </div>
+        </td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Pagination -->
+{% if transactions.pages > 1 %}
+<nav class="mt-3 d-flex justify-content-center" aria-label="Log pagination">
+  <ul class="pagination" style="font-size:.85rem;">
+    <li class="page-item {% if not transactions.has_prev %}disabled{% endif %}">
+      <a class="page-link"
+         href="{{ url_for('logs', page=transactions.prev_num, search=search, action=action) }}">
+        &laquo; Prev
+      </a>
+    </li>
+    {% for p in transactions.iter_pages(left_edge=1, right_edge=1, left_current=2, right_current=2) %}
+      {% if p %}
+      <li class="page-item {% if p == transactions.page %}active{% endif %}">
+        <a class="page-link"
+           href="{{ url_for('logs', page=p, search=search, action=action) }}">{{ p }}</a>
+      </li>
+      {% else %}
+      <li class="page-item disabled"><span class="page-link">…</span></li>
+      {% endif %}
+    {% endfor %}
+    <li class="page-item {% if not transactions.has_next %}disabled{% endif %}">
+      <a class="page-link"
+         href="{{ url_for('logs', page=transactions.next_num, search=search, action=action) }}">
+        Next &raquo;
+      </a>
+    </li>
+  </ul>
+</nav>
+{% endif %}
+{% endblock %}
